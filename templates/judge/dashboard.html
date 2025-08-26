@@ -1,0 +1,850 @@
+{% extends "base.html" %}
+
+{% block title %}Judge Dashboard{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h1>
+            <i data-feather="home" class="me-2"></i>Judge Dashboard
+        </h1>
+        {% if not header_image %}
+        <p class="text-muted mb-0">{{ pageant_name }} {{ pageant_year }}</p>
+        {% endif %}
+    </div>
+    <div class="d-flex align-items-center">
+        <div class="text-muted me-3">
+            Welcome, {{ current_user.username }}
+        </div>
+        <button type="button" class="btn btn-outline-secondary btn-sm" onclick="manualRefresh()" title="Refresh manually">
+            <i data-feather="refresh-cw" style="width: 14px; height: 14px;"></i>
+        </button>
+    </div>
+</div>
+
+<!-- Scoring Mode Toggle -->
+<div class="card mb-4">
+    <div class="card-body">
+        <h6 class="card-title">Scoring Mode</h6>
+        <div class="btn-group" role="group">
+            <input type="radio" class="btn-check" name="scoringMode" id="byCategoryMode" checked>
+            <label class="btn btn-outline-primary" for="byCategoryMode">
+                <i data-feather="grid" class="me-2"></i>By Category
+            </label>
+
+            <input type="radio" class="btn-check" name="scoringMode" id="byContestantMode">
+            <label class="btn btn-outline-primary" for="byContestantMode">
+                <i data-feather="user" class="me-2"></i>By Contestant
+            </label>
+        </div>
+        <div class="form-text mt-2">
+            <strong>By Category:</strong> Score all contestants in one category at once.<br>
+            <strong>By Contestant:</strong> Score one contestant across all categories.
+        </div>
+    </div>
+</div>
+
+<!-- Available Rounds/Categories -->
+{% if active_round_categories %}
+<div class="card">
+    <div class="card-header">
+        <h5 class="mb-0">Available for Scoring</h5>
+    </div>
+    <div class="card-body">
+        <div class="row" id="categoryView">
+            {% for round_category in active_round_categories %}
+            <div class="col-md-6 mb-3">
+                <div class="card">
+                    <div class="card-body">
+                        <h6 class="card-title">{{ round_category.category.name }}</h6>
+                        <p class="card-text text-muted mb-2">
+                            {{ round_category.round.name }} - Weight: {{ "%.1f"|format(round_category.category.weight * 100) }}%
+                        </p>
+                        {% if round_category.category.criteria %}
+                        <p class="card-text"><small>{{ round_category.category.criteria[:100] }}{% if round_category.category.criteria|length > 100 %}...{% endif %}</small></p>
+                        {% endif %}
+
+                        <!-- Show scoring progress -->
+                        {% set total_contestants = round_category.round.round_participations|length %}
+                        {% set scored_contestants = judge_scores|selectattr('round_category_id', 'equalto', round_category.id)|selectattr('is_submitted')|list|length %}
+
+                        <div class="d-flex justify-content-between align-items-center">
+                            <small class="text-muted">
+                                {{ scored_contestants }}/{{ total_contestants }} scored
+                            </small>
+                            <a href="{{ url_for('judge.score_by_category', round_category_id=round_category.id) }}" class="btn btn-primary btn-sm">
+                                <i data-feather="edit" class="me-1"></i>Score Category
+                            </a>
+                        </div>
+
+                        <!-- Progress bar -->
+                        <div class="progress mt-2" style="height: 4px;">
+                            <div class="progress-bar" style="width: {{ (scored_contestants / total_contestants * 100) if total_contestants > 0 else 0 }}%"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+
+        <!-- Contestant View (hidden by default) -->
+        <div id="contestantView" style="display: none;">
+            <p class="text-muted mb-3">Score contestants across all categories using the table layout below:</p>
+            {% set all_contestants = [] %}
+            {% for round_category in active_round_categories %}
+                {% for participation in round_category.round.round_participations %}
+                    {% if participation.contestant not in all_contestants %}
+                        {% set _ = all_contestants.append(participation.contestant) %}
+                    {% endif %}
+                {% endfor %}
+            {% endfor %}
+
+            {% if all_contestants and active_round_categories %}
+            <!-- Group contestants by division -->
+            {% set divisions = {} %}
+            {% for contestant in all_contestants %}
+                {% if contestant.division.name not in divisions %}
+                    {% set _ = divisions.update({contestant.division.name: []}) %}
+                {% endif %}
+                {% set _ = divisions[contestant.division.name].append(contestant) %}
+            {% endfor %}
+
+            <form method="POST" action="{{ url_for('judge.bulk_submit_all_scores') }}">
+                <div class="d-flex justify-content-between align-items-center mb-4">
+                    <h5 class="mb-0">Score All Contestants</h5>
+                    <button type="submit" class="btn btn-primary btn-lg finalize-button">
+                        <i data-feather="save" class="me-2"></i>Submit All Scores
+                    </button>
+                </div>
+
+                <!-- Separate contestants by gender -->
+                {% set male_contestants = [] %}
+                {% set female_contestants = [] %}
+                {% for division_name, contestants in divisions.items() %}
+                    {% set is_female = 'female' in division_name.lower() or 'women' in division_name.lower() or 'girl' in division_name.lower() or 'ms' in division_name.lower() or 'miss' in division_name.lower() %}
+                    {% set is_male = 'male' in division_name.lower() or 'men' in division_name.lower() or 'boy' in division_name.lower() or 'mr' in division_name.lower() or 'mister' in division_name.lower() %}
+
+                    {% if is_female %}
+                        {% for contestant in contestants %}
+                            {% set _ = female_contestants.append((contestant, division_name)) %}
+                        {% endfor %}
+                    {% elif is_male %}
+                        {% for contestant in contestants %}
+                            {% set _ = male_contestants.append((contestant, division_name)) %}
+                        {% endfor %}
+                    {% endif %}
+                {% endfor %}
+
+                <div class="row">
+                    <!-- Male Contestants Column -->
+                    {% if male_contestants %}
+                    <div class="col-md-6">
+                        <div class="card border-primary">
+                            <div class="card-header bg-primary text-white">
+                                <h6 class="mb-0 fw-bold">
+                                    <i data-feather="users" class="me-2"></i>Male Contestants
+                                    <span class="badge bg-light text-primary ms-2">{{ male_contestants|length }}</span>
+                                </h6>
+                            </div>
+                            <div class="card-body p-2">
+                                <div class="table-responsive">
+                                    <table class="table table-sm mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th style="width: 20%;">Contestant</th>
+                                                <th style="width: 25%;">Name</th>
+                                                <th style="width: 40%;">Categories</th>
+                                                <th style="width: 15%;">Progress</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {% for contestant_data in male_contestants|sort(attribute='0.number') %}
+                                            {% set contestant = contestant_data[0] %}
+                                            {% set division_name = contestant_data[1] %}
+                                            <tr data-contestant-id="{{ contestant.id }}">
+                                                <td>
+                                                    <div class="d-flex align-items-center">
+                                                        <div class="me-2">
+                                                            {% if contestant.photo_url %}
+                                                            <img src="{{ contestant.photo_url }}" alt="Photo" class="rounded-circle" style="width: 32px; height: 32px; object-fit: cover; border: 2px solid #0d6efd;">
+                                                            {% else %}
+                                                            <div class="rounded-circle d-flex align-items-center justify-content-center" style="width: 32px; height: 32px; background: #0d6efd;">
+                                                                <i data-feather="user" style="width: 16px; height: 16px; color: white;"></i>
+                                                            </div>
+                                                            {% endif %}
+                                                        </div>
+                                                        <div>
+                                                            <strong>#{{ contestant.number }}</strong>
+                                                            <br><small class="text-muted">{{ division_name }}</small>
+                                                        </div>
+                                                    </div>
+                                                </td>
+                                                <td>
+                                                    <div class="fw-semibold">{{ contestant.name }}</div>
+                                                </td>
+                                                <td>
+                                                    {% for round_category in active_round_categories %}
+                                                    <div class="mb-1">
+                                                        {% set existing_score = judge_scores|selectattr('contestant_id', 'equalto', contestant.id)|selectattr('round_category_id', 'equalto', round_category.id)|first %}
+                                                        <div class="d-flex align-items-center">
+                                                            <div class="flex-grow-1 me-2" style="min-width: 150px;">
+                                                                <div class="fw-bold text-primary d-block" style="font-size: 1.0rem; line-height: 1.2;" title="{{ round_category.category.name }}">
+                                                                    {{ round_category.category.name }}
+                                                                </div>
+                                                                <small class="text-muted d-block" style="font-size: 0.7rem;">Weight: {{ "%.0f"|format(round_category.category.weight * 100) }}%</small>
+                                                                {% if round_category.category.description %}
+                                                                <small class="text-muted d-block" style="font-size: 0.65rem;">{{ round_category.category.description[:30] }}{{ '...' if round_category.category.description|length > 30 else '' }}</small>
+                                                                {% endif %}
+                                                            </div>
+                                                            <div style="width: 70px;">
+                                                                <input 
+                                                                    type="number" 
+                                                                    class="form-control form-control-sm text-center fw-bold score-input" 
+                                                                    name="score_{{ contestant.id }}_{{ round_category.id }}" 
+                                                                    min="{{ round_category.category.get_min_score() }}" 
+                                                                    max="{{ round_category.category.get_max_score() }}" 
+                                                                    step="0.1"
+                                                                    value="{{ existing_score.raw_score if existing_score else '' }}"
+                                                                    placeholder="{{ round_category.category.get_min_score() }}-{{ round_category.category.get_max_score() }}"
+                                                                    style="border: 1px solid {{ '#10b981' if existing_score and existing_score.is_submitted else '#0d6efd' }}; border-radius: 4px; font-size: 0.8rem; {% if existing_score and existing_score.is_submitted %}background: #f0fdf4; color: #166534;{% endif %}"
+                                                                    data-contestant-id="{{ contestant.id }}"
+                                                                    data-round-category-id="{{ round_category.id }}"
+                                                                    onblur="autoSaveScore(this)"
+                                                                    oninput="updateLiveProgress()"
+                                                                ></input>
+                                                            </div>
+                                                            <div class="ms-1" style="width: 20px;">
+                                                                {% if existing_score and existing_score.is_submitted %}
+                                                                <i data-feather="check-circle" style="width: 12px; height: 12px; color: #10b981;"></i>
+                                                                {% endif %}
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                    {% endfor %}
+                                                </td>
+                                                <td>
+                                                    {% set total_categories = active_round_categories|length %}
+                                                    {% set scored_categories = judge_scores|selectattr('contestant_id', 'equalto', contestant.id)|selectattr('is_submitted')|list|length %}
+                                                    <span class="badge fw-bold" style="background: {{ '#10b981' if scored_categories == total_categories else '#f59e0b' if scored_categories > 0 else '#6b7280' }}; color: white; font-size: 0.7rem;">
+                                                        {{ scored_categories }}/{{ total_categories }}
+                                                    </span>
+                                                </td>
+                                            </tr>
+                                            {% endfor %}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    {% endif %}
+
+                    <!-- Female Contestants Column -->
+                    {% if female_contestants %}
+                    <div class="col-md-6">
+                        <div class="card border-danger">
+                            <div class="card-header bg-danger text-white">
+                                <h6 class="mb-0 fw-bold">
+                                    <i data-feather="users" class="me-2"></i>Female Contestants
+                                    <span class="badge bg-light text-danger ms-2">{{ female_contestants|length }}</span>
+                                </h6>
+                            </div>
+                            <div class="card-body p-2">
+                                <div class="table-responsive">
+                                    <table class="table table-sm mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th style="width: 20%;">Contestant</th>
+                                                <th style="width: 25%;">Name</th>
+                                                <th style="width: 40%;">Categories</th>
+                                                <th style="width: 15%;">Progress</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {% for contestant_data in female_contestants|sort(attribute='0.number') %}
+                                            {% set contestant = contestant_data[0] %}
+                                            {% set division_name = contestant_data[1] %}
+                                            <tr data-contestant-id="{{ contestant.id }}">
+                                                <td>
+                                                    <div class="d-flex align-items-center">
+                                                        <div class="me-2">
+                                                            {% if contestant.photo_url %}
+                                                            <img src="{{ contestant.photo_url }}" alt="Photo" class="rounded-circle" style="width: 32px; height: 32px; object-fit: cover; border: 2px solid #dc3545;">
+                                                            {% else %}
+                                                            <div class="rounded-circle d-flex align-items-center justify-content-center" style="width: 32px; height: 32px; background: #dc3545;">
+                                                                <i data-feather="user" style="width: 16px; height: 16px; color: white;"></i>
+                                                            </div>
+                                                            {% endif %}
+                                                        </div>
+                                                        <div>
+                                                            <strong>#{{ contestant.number }}</strong>
+                                                            <br><small class="text-muted">{{ division_name }}</small>
+                                                        </div>
+                                                    </div>
+                                                </td>
+                                                <td>
+                                                    <div class="fw-semibold">{{ contestant.name }}</div>
+                                                </td>
+                                                <td>
+                                                    {% for round_category in active_round_categories %}
+                                                    <div class="mb-1">
+                                                        {% set existing_score = judge_scores|selectattr('contestant_id', 'equalto', contestant.id)|selectattr('round_category_id', 'equalto', round_category.id)|first %}
+                                                        <div class="d-flex align-items-center">
+                                                            <div class="flex-grow-1 me-2" style="min-width: 150px;">
+                                                                <div class="fw-bold text-danger d-block" style="font-size: 1.0rem; line-height: 1.2;" title="{{ round_category.category.name }}">
+                                                                    {{ round_category.category.name }}
+                                                                </div>
+                                                                <small class="text-muted d-block" style="font-size: 0.7rem;">Weight: {{ "%.0f"|format(round_category.category.weight * 100) }}%</small>
+                                                                {% if round_category.category.description %}
+                                                                <small class="text-muted d-block" style="font-size: 0.65rem;">{{ round_category.category.description[:30] }}{{ '...' if round_category.category.description|length > 30 else '' }}</small>
+                                                                {% endif %}
+                                                            </div>
+                                                            <div style="width: 70px;">
+                                                                <input 
+                                                                    type="number" 
+                                                                    class="form-control form-control-sm text-center fw-bold score-input" 
+                                                                    name="score_{{ contestant.id }}_{{ round_category.id }}" 
+                                                                    min="{{ round_category.category.get_min_score() }}" 
+                                                                    max="{{ round_category.category.get_max_score() }}" 
+                                                                    step="0.1"
+                                                                    value="{{ existing_score.raw_score if existing_score else '' }}"
+                                                                    placeholder="{{ round_category.category.get_min_score() }}-{{ round_category.category.get_max_score() }}"
+                                                                    style="border: 1px solid {{ '#10b981' if existing_score and existing_score.is_submitted else '#dc3545' }}; border-radius: 4px; font-size: 0.8rem; {% if existing_score and existing_score.is_submitted %}background: #f0fdf4; color: #166534;{% endif %}"
+                                                                    data-contestant-id="{{ contestant.id }}"
+                                                                    data-round-category-id="{{ round_category.id }}"
+                                                                    onblur="autoSaveScore(this)"
+                                                                    oninput="updateLiveProgress()"
+                                                                ></input>
+                                                            </div>
+                                                            <div class="ms-1" style="width: 20px;">
+                                                                {% if existing_score and existing_score.is_submitted %}
+                                                                <i data-feather="check-circle" style="width: 12px; height: 12px; color: #10b981;"></i>
+                                                                {% endif %}
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                    {% endfor %}
+                                                </td>
+                                                <td>
+                                                    {% set total_categories = active_round_categories|length %}
+                                                    {% set scored_categories = judge_scores|selectattr('contestant_id', 'equalto', contestant.id)|selectattr('is_submitted')|list|length %}
+                                                    <span class="badge fw-bold" style="background: {{ '#10b981' if scored_categories == total_categories else '#f59e0b' if scored_categories > 0 else '#6b7280' }}; color: white; font-size: 0.7rem;">
+                                                        {{ scored_categories }}/{{ total_categories }}
+                                                    </span>
+                                                </td>
+                                            </tr>
+                                            {% endfor %}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    {% endif %}
+                </div>
+
+                <!-- Submit button at bottom -->
+                <div class="d-flex justify-content-between align-items-center mt-4">
+                    <div class="text-muted">
+                        <small>
+                            <i data-feather="info" class="me-1"></i>
+                            Scores will be automatically weighted according to category weights for final calculations.
+                        </small>
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-lg finalize-button">
+                        <i data-feather="save" class="me-2"></i>Submit All Scores
+                    </button>
+                </div>
+            </form>
+            {% else %}
+            <div class="card">
+                <div class="card-body text-center py-5">
+                    <i data-feather="users" style="width: 48px; height: 48px;" class="text-muted mb-3"></i>
+                    <h5 class="text-muted">No contestants or categories available</h5>
+                    <p class="text-muted">No contestants or categories are available for scoring at this time. Please check back later or contact the administrator.</p>
+                </div>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% else %}
+<div class="card">
+    <div class="card-body text-center py-5">
+        <i data-feather="clock" style="width: 48px; height: 48px;" class="text-muted mb-3"></i>
+        <h5 class="text-muted">No scoring available</h5>
+        <p class="text-muted">There are currently no active rounds or categories available for scoring. Please check back later or contact the administrator.</p>
+    </div>
+</div>
+{% endif %}
+
+<!-- Scoring Summary -->
+{% if judge_scores %}
+<div class="card mt-4">
+    <div class="card-header">
+        <h5 class="mb-0">Your Scoring Summary</h5>
+    </div>
+    <div class="card-body">
+        <div class="row">
+            <div class="col-md-3">
+                <div class="text-center">
+                    <h3 class="text-primary">{{ judge_scores|selectattr('is_submitted')|list|length }}</h3>
+                    <p class="text-muted mb-0">Total Scores Submitted</p>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="text-center">
+                    <h3 class="text-warning">{{ judge_scores|rejectattr('is_submitted')|list|length }}</h3>
+                    <p class="text-muted mb-0">Drafts Saved</p>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="text-center">
+                    {% if judge_scores|selectattr('is_submitted')|list %}
+                    {% set latest_score = judge_scores|selectattr('is_submitted')|sort(attribute='submitted_at')|last %}
+                    <h6>Last Submission</h6>
+                    <p class="text-muted mb-0">{{ latest_score.submitted_at.strftime('%H:%M on %Y-%m-%d') }}</p>
+                    {% else %}
+                    <h6>No submissions yet</h6>
+                    <p class="text-muted mb-0">Start scoring to see your progress</p>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Auto-refresh functionality using Server-Sent Events
+let eventSource = null;
+let reconnectInterval = 5000; // 5 seconds
+let maxReconnectAttempts = 10;
+let reconnectAttempts = 0;
+
+function connectToEventStream() {
+    if (eventSource) {
+        eventSource.close();
+    }
+
+    try {
+        eventSource = new EventSource('/events');
+
+        eventSource.onopen = function() {
+            console.log('Connected to server events');
+            reconnectAttempts = 0;
+
+            // Show connection status
+            showConnectionStatus('connected');
+        };
+
+        eventSource.onmessage = function(event) {
+            try {
+                const data = JSON.parse(event.data);
+
+                if (data.type === 'round_update') {
+                    // Show notification about round update
+                    showRoundUpdateNotification(data.message);
+
+                    // Refresh the page after a short delay
+                    setTimeout(() => {
+                        window.location.reload();
+                    }, 2000);
+                }
+
+                // Update last activity timestamp
+                updateLastActivity();
+
+            } catch (e) {
+                console.error('Error parsing event data:', e);
+            }
+        };
+
+        eventSource.onerror = function(event) {
+            console.log('EventSource error:', event);
+            eventSource.close();
+
+            // Show connection status
+            showConnectionStatus('disconnected');
+
+            // Attempt to reconnect
+            if (reconnectAttempts < maxReconnectAttempts) {
+                reconnectAttempts++;
+                console.log(`Attempting to reconnect (${reconnectAttempts}/${maxReconnectAttempts})...`);
+                setTimeout(connectToEventStream, reconnectInterval);
+            }
+        };
+
+    } catch (e) {
+        console.error('Error creating EventSource:', e);
+        showConnectionStatus('error');
+    }
+}
+
+function showConnectionStatus(status) {
+    // Remove existing status indicators
+    const existingStatus = document.querySelector('.connection-status');
+    if (existingStatus) {
+        existingStatus.remove();
+    }
+
+    // Create status indicator
+    const statusDiv = document.createElement('div');
+    statusDiv.className = 'connection-status position-fixed';
+    statusDiv.style.cssText = 'top: 10px; right: 10px; z-index: 1000; padding: 5px 10px; border-radius: 4px; font-size: 12px;';
+
+    switch (status) {
+        case 'connected':
+            statusDiv.innerHTML = '<i data-feather="wifi" style="width: 12px; height: 12px;"></i> Live';
+            statusDiv.className += ' bg-success text-white';
+            // Auto-hide after 3 seconds
+            setTimeout(() => statusDiv.remove(), 3000);
+            break;
+        case 'disconnected':
+            statusDiv.innerHTML = '<i data-feather="wifi-off" style="width: 12px; height: 12px;"></i> Reconnecting...';
+            statusDiv.className += ' bg-warning text-dark';
+            break;
+        case 'error':
+            statusDiv.innerHTML = '<i data-feather="alert-circle" style="width: 12px; height: 12px;"></i> Connection Error';
+            statusDiv.className += ' bg-danger text-white';
+            break;
+    }
+
+    document.body.appendChild(statusDiv);
+
+    // Re-render feather icons
+    if (typeof feather !== 'undefined') {
+        feather.replace();
+    }
+}
+
+function showRoundUpdateNotification(message) {
+    // Create notification
+    const notification = document.createElement('div');
+    notification.className = 'alert alert-info alert-dismissible fade show position-fixed';
+    notification.style.cssText = 'top: 70px; left: 50%; transform: translateX(-50%); z-index: 1050; min-width: 300px; max-width: 500px;';
+    notification.innerHTML = `
+        <i data-feather="bell" class="me-2"></i>
+        <strong>Round Update:</strong> ${message}
+        <br><small class="text-muted">Page will refresh automatically in 2 seconds...</small>
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    `;
+
+    document.body.appendChild(notification);
+
+    // Re-render feather icons
+    if (typeof feather !== 'undefined') {
+        feather.replace();
+    }
+
+    // Auto-remove after 5 seconds
+    setTimeout(() => {
+        if (notification.parentNode) {
+            notification.remove();
+        }
+    }, 5000);
+}
+
+function updateLastActivity() {
+    const lastActivity = document.querySelector('.last-activity');
+    if (lastActivity) {
+        lastActivity.textContent = new Date().toLocaleTimeString();
+    }
+}
+
+// Start connection when page loads
+document.addEventListener('DOMContentLoaded', function() {
+    connectToEventStream();
+
+    // Add last activity indicator
+    const header = document.querySelector('h1');
+    if (header) {
+        const activityIndicator = document.createElement('small');
+        activityIndicator.className = 'text-muted ms-3 last-activity';
+        activityIndicator.style.fontSize = '0.7rem';
+        activityIndicator.textContent = `Last sync: ${new Date().toLocaleTimeString()}`;
+        header.appendChild(activityIndicator);
+    }
+});
+
+// Clean up when page unloads
+window.addEventListener('beforeunload', function() {
+    if (eventSource) {
+        eventSource.close();
+    }
+});
+
+// Manual refresh button
+function manualRefresh() {
+    window.location.reload();
+}
+</script>
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const byCategoryMode = document.getElementById('byCategoryMode');
+    const byContestantMode = document.getElementById('byContestantMode');
+    const categoryView = document.getElementById('categoryView');
+    const contestantView = document.getElementById('contestantView');
+
+    function toggleView() {
+        if (byCategoryMode && categoryView && contestantView) {
+            if (byCategoryMode.checked) {
+                categoryView.style.display = 'block';
+                contestantView.style.display = 'none';
+            } else {
+                categoryView.style.display = 'none';
+                contestantView.style.display = 'block';
+            }
+        }
+    }
+
+    if (byCategoryMode && byContestantMode) {
+        byCategoryMode.addEventListener('change', toggleView);
+        byContestantMode.addEventListener('change', toggleView);
+    }
+
+    // Initialize view
+    toggleView();
+
+    // Add hover effects to contestant cards
+    const contestantCards = document.querySelectorAll('.contestant-card');
+    contestantCards.forEach(card => {
+        card.addEventListener('mouseenter', function() {
+            this.style.transform = 'translateY(-2px)';
+            this.style.transition = 'transform 0.2s ease, box-shadow 0.2s ease';
+            this.style.boxShadow = '0 8px 25px rgba(0,0,0,0.12)';
+        });
+
+        card.addEventListener('mouseleave', function() {
+            this.style.transform = 'translateY(0)';
+            this.style.boxShadow = '0 2px 10px rgba(0,0,0,0.08)';
+        });
+    });
+
+    // Add score input effects
+    const scoreInputs = document.querySelectorAll('.score-input');
+    scoreInputs.forEach(input => {
+        input.addEventListener('input', function() {
+            const value = parseFloat(this.value);
+            const categoryCard = this.closest('.score-category-card');
+            const minScore = parseFloat(this.getAttribute('min')) || 0;
+            const maxScore = parseFloat(this.getAttribute('max')) || 100;
+
+            if (value >= minScore && value <= maxScore) {
+                this.style.borderColor = '#10b981';
+                this.style.boxShadow = '0 0 0 3px rgba(16, 185, 129, 0.1)';
+                if (categoryCard) {
+                    categoryCard.style.borderColor = '#10b981';
+                }
+            } else if (this.value !== '') {
+                this.style.borderColor = '#ef4444';
+                this.style.boxShadow = '0 0 0 3px rgba(239, 68, 68, 0.1)';
+                if (categoryCard) {
+                    categoryCard.style.borderColor = '#ef4444';
+                }
+            }
+
+            // Update progress in real-time
+            updateLiveProgress();
+        });
+
+        input.addEventListener('focus', function() {
+            this.style.transform = 'scale(1.02)';
+            this.style.transition = 'transform 0.2s ease';
+        });
+
+        input.addEventListener('blur', function() {
+            this.style.transform = 'scale(1)';
+            this.style.boxShadow = '';
+        });
+    });
+});
+
+// Progress tracking functions
+function updateLiveProgress() {
+    document.querySelectorAll('tr[data-contestant-id]').forEach(row => {
+        const contestantId = row.getAttribute('data-contestant-id');
+        updateContestantProgress(contestantId);
+    });
+}
+
+function updateContestantProgress(contestantId) {
+    const inputs = document.querySelectorAll(`input[data-contestant-id="${contestantId}"]`);
+    const progressBadge = document.querySelector(`tr[data-contestant-id="${contestantId}"] .badge`);
+
+    if (!progressBadge) return;
+
+    const totalCategories = inputs.length;
+    let scoredCategories = 0;
+
+    inputs.forEach(input => {
+        const value = parseFloat(input.value);
+        const minScore = parseFloat(input.getAttribute('min')) || 0;
+        const maxScore = parseFloat(input.getAttribute('max')) || 100;
+
+        if (!isNaN(value) && value >= minScore && value <= maxScore) {
+            scoredCategories++;
+            // Update border color and checkmark for individual score input
+            input.style.borderColor = '#10b981';
+            input.style.color = '#166534';
+            input.style.background = '#f0fdf4';
+            // Add checkmark if it doesn't exist
+            let checkmark = input.nextElementSibling;
+            if (!checkmark || !checkmark.classList.contains('feather-check-circle')) {
+                checkmark = document.createElement('i');
+                checkmark.setAttribute('data-feather', 'check-circle');
+                checkmark.style.width = '12px';
+                checkmark.style.height = '12px';
+                checkmark.style.color = '#10b981';
+                checkmark.style.marginLeft = '2px'; // Add some spacing
+                input.parentNode.appendChild(checkmark);
+                feather.replace(); // Re-render feather icons
+            }
+        } else {
+            // Reset border color and remove checkmark if score is invalid or empty
+            input.style.borderColor = '#0d6efd'; // Default border color
+            input.style.color = '';
+            input.style.background = '';
+            let checkmark = input.nextElementSibling;
+            if (checkmark && checkmark.classList.contains('feather-check-circle')) {
+                checkmark.remove();
+            }
+        }
+    });
+
+    progressBadge.textContent = `${scoredCategories}/${totalCategories}`;
+
+    // Update badge color based on progress
+    progressBadge.className = 'badge fw-bold';
+    if (scoredCategories === totalCategories) {
+        progressBadge.style.background = '#10b981';
+        progressBadge.style.color = 'white';
+    } else if (scoredCategories > 0) {
+        progressBadge.style.background = '#f59e0b';
+        progressBadge.style.color = 'white';
+    } else {
+        progressBadge.style.background = '#6b7280';
+        progressBadge.style.color = 'white';
+    }
+}
+
+function autoSaveScore(input) {
+    const contestantId = input.getAttribute('data-contestant-id');
+    const roundCategoryId = input.getAttribute('data-round-category-id');
+    const score = input.value;
+
+    // Basic validation for the score
+    const minScore = parseFloat(input.getAttribute('min')) || 0;
+    const maxScore = parseFloat(input.getAttribute('max')) || 100;
+    if (score === '' || (parseFloat(score) >= minScore && parseFloat(score) <= maxScore)) {
+        fetch('{{ url_for("judge.auto_save_score") }}', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+                contestant_id: contestantId,
+                round_category_id: roundCategoryId,
+                score: score
+            }),
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                // Optionally provide feedback to the user
+                console.log('Score saved successfully');
+            } else {
+                console.error('Failed to save score:', data.message);
+                // Handle error, e.g., show an error message to the user
+            }
+        })
+        .catch((error) => {
+            console.error('Error:', error);
+            // Handle network errors
+        });
+    } else {
+        console.warn('Invalid score input, not saving.');
+        // Optionally reset the input or show an error
+    }
+}
+
+// Initialize progress on page load
+document.addEventListener('DOMContentLoaded', function() {
+    setTimeout(() => {
+        updateLiveProgress();
+    }, 100);
+});
+</script>
+
+<style>
+.contestant-card {
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.contestant-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 25px rgba(0,0,0,0.12) !important;
+}
+
+.score-category-card {
+    transition: all 0.2s ease;
+    border: 2px solid #e5e7eb !important;
+}
+
+.score-category-card:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(0,0,0,0.08) !important;
+}
+
+.score-input {
+    transition: all 0.2s ease;
+    font-size: 1.25rem;
+    font-weight: 700;
+}
+
+.score-input:focus {
+    transform: scale(1.02);
+    outline: none;
+}
+
+.progress {
+    border-radius: 4px;
+}
+
+.progress-bar {
+    transition: width 0.3s ease;
+    border-radius: 4px;
+}
+
+/* Styling for the finalize button */
+.finalize-button {
+    background-color: #28a745; /* Green */
+    border-color: #28a745;
+}
+
+.finalize-button:hover {
+    background-color: #218838;
+    border-color: #1e7e34;
+}
+
+@media (max-width: 768px) {
+    .col-lg-6.col-xl-4 {
+        padding: 0 0.5rem;
+        margin-bottom: 0.75rem;
+    }
+
+    .score-category-card {
+        padding: 1rem !important;
+    }
+}
+
+@media (max-width: 576px) {
+    .col-lg-6.col-xl-4 {
+        flex: 0 0 100%;
+        max-width: 100%;
+    }
+}
+</style>
+{% endblock %}

@@ -1,0 +1,469 @@
+{% extends "base.html" %}
+
+{% block title %}Score by Category{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h1>
+            <i data-feather="grid" class="me-2"></i>Score by Category
+        </h1>
+        <h4 class="text-muted">{{ round_category.round.name }} - {{ round_category.category.name }}</h4>
+    </div>
+    <a href="{{ url_for('judge.dashboard') }}" class="btn btn-secondary">
+        <i data-feather="arrow-left" class="me-2"></i>Back to Dashboard
+    </a>
+</div>
+
+<!-- Category Information -->
+<div class="card mb-4">
+    <div class="card-body">
+        <div class="row">
+            <div class="col-md-8">
+                <h6 class="card-title">Category Details</h6>
+                <p class="mb-2"><strong>Weight:</strong> {{ "%.1f"|format(round_category.category.weight * 100) }}%</p>
+                {% if round_category.category.description %}
+                <p class="mb-2"><strong>Description:</strong> {{ round_category.category.description }}</p>
+                {% endif %}
+                {% if round_category.category.criteria %}
+                <p class="mb-0"><strong>Criteria:</strong> {{ round_category.category.criteria }}</p>
+                {% endif %}
+            </div>
+            <div class="col-md-4 text-end">
+                <div class="bg-light p-3 rounded scoring-range-box">
+                    <h6>Scoring Range</h6>
+                    <p class="mb-0">{{ min_score }} - {{ max_score }} points
+                        {% if category.min_score is not none or category.max_score is not none %}
+                            <small class="text-muted">(Category-specific)</small>
+                        {% else %}
+                            <small class="text-muted">(System default)</small>
+                        {% endif %}
+                    </p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Scoring Form -->
+<form method="POST" action="{{ url_for('judge.bulk_submit_scores') }}">
+    <input type="hidden" name="round_category_id" value="{{ round_category.id }}">
+
+    <div class="card">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <h5 class="mb-0">Score Contestants</h5>
+            <button type="submit" class="btn btn-primary">
+                <i data-feather="save" class="me-2"></i>Submit All Scores
+            </button>
+        </div>
+        <div class="card-body">
+            {% if contestants %}
+            <!-- Separate contestants by gender -->
+            {% set male_contestants = [] %}
+            {% set female_contestants = [] %}
+            {% for contestant in contestants %}
+                {% set division_name = contestant.division.name.lower() %}
+                {% set is_female = 'female' in division_name or 'women' in division_name or 'girl' in division_name or 'ms' in division_name or 'miss' in division_name %}
+                {% set is_male = 'male' in division_name or 'men' in division_name or 'boy' in division_name or 'mr' in division_name or 'mister' in division_name %}
+
+                {% if is_female %}
+                    {% set _ = female_contestants.append(contestant) %}
+                {% elif is_male %}
+                    {% set _ = male_contestants.append(contestant) %}
+                {% endif %}
+            {% endfor %}
+
+            <div class="row">
+                <!-- Male Contestants Column -->
+                {% if male_contestants %}
+                <div class="col-md-6">
+                    <div class="card border-primary">
+                        <div class="card-header bg-primary text-white">
+                            <h6 class="mb-0 fw-bold">
+                                <i data-feather="users" class="me-2"></i>Male Contestants
+                                <span class="badge bg-light text-primary ms-2">{{ male_contestants|length }}</span>
+                            </h6>
+                        </div>
+                        <div class="card-body p-2">
+                            <div class="table-responsive">
+                                <table class="table table-sm mb-0">
+                                    <thead>
+                                        <tr>
+                                            <th style="width: 25%;">Contestant</th>
+                                            <th style="width: 40%;">Name</th>
+                                            <th style="width: 25%;">Score</th>
+                                            <th style="width: 10%;">Status</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {% for contestant in male_contestants|sort(attribute='number') %}
+                                        <tr>
+                                            <td>
+                                                <div class="d-flex align-items-center">
+                                                    <div class="me-2">
+                                                        {% if contestant.photo_url %}
+                                                        <img src="{{ contestant.photo_url }}" alt="Photo" class="rounded-circle" style="width: 32px; height: 32px; object-fit: cover; border: 2px solid #0d6efd;">
+                                                        {% else %}
+                                                        <div class="rounded-circle d-flex align-items-center justify-content-center" style="width: 32px; height: 32px; background: #0d6efd;">
+                                                            <i data-feather="user" style="width: 16px; height: 16px; color: white;"></i>
+                                                        </div>
+                                                        {% endif %}
+                                                    </div>
+                                                    <div>
+                                                        <strong>#{{ contestant.number }}</strong>
+                                                        <br><small class="text-muted">{{ contestant.division.name }}</small>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            <td>
+                                                <div class="fw-semibold">{{ contestant.name }}</div>
+                                            </td>
+                                            <td>
+                                                <input 
+                                                    type="number" 
+                                                    class="form-control form-control-sm" 
+                                                    name="score_{{ contestant.id }}" 
+                                                    min="{{ min_score if min_score is defined else 0 }}" 
+                                                    max="{{ max_score if max_score is defined else 100 }}" 
+                                                    step="0.1"
+                                                    value="{{ existing_scores.get(contestant.id).raw_score if existing_scores.get(contestant.id) else '' }}"
+                                                    placeholder="{{ min_score if min_score is defined else 0 }}-{{ max_score if max_score is defined else 100 }}"
+                                                    style="font-weight: bold; text-align: center;"
+                                                    data-contestant-id="{{ contestant.id }}"
+                                                    data-round-category-id="{{ round_category.id }}"
+                                                    onblur="autoSaveScore(this); updateScoreStatus(this)"
+                                                    oninput="markAsChanged(this)"
+                                                >
+                                            </td>
+                                            <td>
+                                                {% if existing_scores.get(contestant.id) and existing_scores.get(contestant.id).is_submitted %}
+                                                <span class="badge bg-success">✓</span>
+                                                {% elif existing_scores.get(contestant.id) %}
+                                                <span class="badge bg-warning">Draft</span>
+                                                {% else %}
+                                                <span class="badge bg-secondary">-</span>
+                                                {% endif %}
+                                            </td>
+                                        </tr>
+                                        {% endfor %}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                {% endif %}
+
+                <!-- Female Contestants Column -->
+                {% if female_contestants %}
+                <div class="col-md-6">
+                    <div class="card border-danger">
+                        <div class="card-header bg-danger text-white">
+                            <h6 class="mb-0 fw-bold">
+                                <i data-feather="users" class="me-2"></i>Female Contestants
+                                <span class="badge bg-light text-danger ms-2">{{ female_contestants|length }}</span>
+                            </h6>
+                        </div>
+                        <div class="card-body p-2">
+                            <div class="table-responsive">
+                                <table class="table table-sm mb-0">
+                                    <thead>
+                                        <tr>
+                                            <th style="width: 25%;">Contestant</th>
+                                            <th style="width: 40%;">Name</th>
+                                            <th style="width: 25%;">Score</th>
+                                            <th style="width: 10%;">Status</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {% for contestant in female_contestants|sort(attribute='number') %}
+                                        <tr>
+                                            <td>
+                                                <div class="d-flex align-items-center">
+                                                    <div class="me-2">
+                                                        {% if contestant.photo_url %}
+                                                        <img src="{{ contestant.photo_url }}" alt="Photo" class="rounded-circle" style="width: 32px; height: 32px; object-fit: cover; border: 2px solid #dc3545;">
+                                                        {% else %}
+                                                        <div class="rounded-circle d-flex align-items-center justify-content-center" style="width: 32px; height: 32px; background: #dc3545;">
+                                                            <i data-feather="user" style="width: 16px; height: 16px; color: white;"></i>
+                                                        </div>
+                                                        {% endif %}
+                                                    </div>
+                                                    <div>
+                                                        <strong>#{{ contestant.number }}</strong>
+                                                        <br><small class="text-muted">{{ contestant.division.name }}</small>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            <td>
+                                                <div class="fw-semibold">{{ contestant.name }}</div>
+                                            </td>
+                                            <td>
+                                                <input 
+                                                    type="number" 
+                                                    class="form-control form-control-sm" 
+                                                    name="score_{{ contestant.id }}" 
+                                                    min="{{ min_score if min_score is defined else 0 }}" 
+                                                    max="{{ max_score if max_score is defined else 100 }}" 
+                                                    step="0.1"
+                                                    value="{{ existing_scores.get(contestant.id).raw_score if existing_scores.get(contestant.id) else '' }}"
+                                                    placeholder="{{ min_score if min_score is defined else 0 }}-{{ max_score if max_score is defined else 100 }}"
+                                                    style="font-weight: bold; text-align: center;"
+                                                    data-contestant-id="{{ contestant.id }}"
+                                                    data-round-category-id="{{ round_category.id }}"
+                                                    onblur="autoSaveScore(this); updateScoreStatus(this)"
+                                                    oninput="markAsChanged(this)"
+                                                >
+                                            </td>
+                                            <td>
+                                                {% if existing_scores.get(contestant.id) and existing_scores.get(contestant.id).is_submitted %}
+                                                <span class="badge bg-success">✓</span>
+                                                {% elif existing_scores.get(contestant.id) %}
+                                                <span class="badge bg-warning">Draft</span>
+                                                {% else %}
+                                                <span class="badge bg-secondary">-</span>
+                                                {% endif %}
+                                            </td>
+                                        </tr>
+                                        {% endfor %}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+
+            <!-- If no gender separation is possible, show all contestants in single table -->
+            {% if not male_contestants and not female_contestants %}
+            <div class="table-responsive">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th style="width: 20%;">Contestant</th>
+                            <th style="width: 35%;">Name</th>
+                            <th style="width: 15%;">Division</th>
+                            <th style="width: 20%;">Score</th>
+                            <th style="width: 10%;">Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for contestant in contestants %}
+                        <tr>
+                            <td>
+                                <div class="d-flex align-items-center">
+                                    <div class="me-2">
+                                        {% if contestant.photo_url %}
+                                        <img src="{{ contestant.photo_url }}" alt="Photo" class="rounded-circle" style="width: 32px; height: 32px; object-fit: cover; border: 2px solid #6c757d;">
+                                        {% else %}
+                                        <div class="rounded-circle d-flex align-items-center justify-content-center" style="width: 32px; height: 32px; background: #6c757d;">
+                                            <i data-feather="user" style="width: 16px; height: 16px; color: white;"></i>
+                                        </div>
+                                        {% endif %}
+                                    </div>
+                                    <div>
+                                        <strong>#{{ contestant.number }}</strong>
+                                    </div>
+                                </div>
+                            </td>
+                            <td>{{ contestant.name }}</td>
+                            <td>{{ contestant.division.name }}</td>
+                            <td>
+                                <input 
+                                    type="number" 
+                                    class="form-control" 
+                                    name="score_{{ contestant.id }}" 
+                                    min="{{ min_score if min_score is defined else 0 }}" 
+                                    max="{{ max_score if max_score is defined else 100 }}" 
+                                    step="0.1"
+                                    value="{{ existing_scores.get(contestant.id).raw_score if existing_scores.get(contestant.id) else '' }}"
+                                    placeholder="{{ min_score if min_score is defined else 0 }}-{{ max_score if max_score is defined else 100 }}"
+                                    data-contestant-id="{{ contestant.id }}"
+                                    data-round-category-id="{{ round_category.id }}"
+                                    onblur="autoSaveScore(this); updateScoreStatus(this)"
+                                    oninput="markAsChanged(this)"
+                                >
+                            </td>
+                            <td>
+                                {% if existing_scores.get(contestant.id) and existing_scores.get(contestant.id).is_submitted %}
+                                <span class="badge bg-success">Submitted</span>
+                                {% elif existing_scores.get(contestant.id) %}
+                                <span class="badge bg-warning">Draft</span>
+                                {% else %}
+                                <span class="badge bg-secondary">Not scored</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% endif %}
+
+            <div class="d-flex justify-content-between align-items-center mt-4">
+                <div class="text-muted">
+                    <small>
+                        <i data-feather="info" class="me-1"></i>
+                        Scores are automatically weighted by {{ "%.1f"|format(round_category.category.weight * 100) }}% for final calculations.
+                    </small>
+                </div>
+                <button type="submit" class="btn btn-primary">
+                    <i data-feather="save" class="me-2"></i>Submit All Scores
+                </button>
+            </div>
+            {% else %}
+            <div class="text-center py-5">
+                <i data-feather="users" style="width: 48px; height: 48px;" class="text-muted mb-3"></i>
+                <h5 class="text-muted">No contestants available</h5>
+                <p class="text-muted">No contestants are participating in this round.</p>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</form>
+
+<!-- Quick Actions -->
+<div class="card mt-4">
+    <div class="card-body">
+        <h6 class="card-title">Quick Actions</h6>
+        <div class="btn-group">
+            <button type="button" class="btn btn-outline-secondary btn-sm" onclick="fillAllScores({{ max_score }})">
+                Fill All with {{ max_score }}
+            </button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" onclick="fillAllScores({{ max_score - 10 }})">
+                Fill All with {{ max_score - 10 }}
+            </button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" onclick="fillAllScores({{ max_score - 20 }})">
+                Fill All with {{ max_score - 20 }}
+            </button>
+            <button type="button" class="btn btn-outline-danger btn-sm" onclick="clearAllScores()">
+                Clear All
+            </button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function fillAllScores(value) {
+    const inputs = document.querySelectorAll('input[name^="score_"]');
+    inputs.forEach(input => {
+        input.value = value;
+        // Trigger blur event to auto-save and update status
+        const event = new Event('blur', { bubbles: true });
+        input.dispatchEvent(event);
+    });
+}
+
+function clearAllScores() {
+    const inputs = document.querySelectorAll('input[name^="score_"]');
+    inputs.forEach(input => {
+        input.value = '';
+        // Trigger blur event to auto-save and update status
+        const event = new Event('blur', { bubbles: true });
+        input.dispatchEvent(event);
+    });
+}
+
+// Auto-save draft scores
+function autoSaveScore(inputElement) {
+    const contestantId = inputElement.dataset.contestantId;
+    const roundCategoryId = inputElement.dataset.roundCategoryId;
+    const score = inputElement.value;
+
+    // Only save if the score has actually changed from its initial value or is a new score
+    if (inputElement.defaultValue !== score) {
+        fetch('{{ url_for("judge.auto_save_score") }}', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+                contestant_id: contestantId,
+                round_category_id: roundCategoryId,
+                raw_score: score
+            }),
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                console.log(`Score for contestant ${contestantId} saved successfully.`);
+                // Update the default value so that consecutive saves don't re-trigger the API call
+                inputElement.defaultValue = score;
+            } else {
+                console.error('Failed to save score:', data.message);
+                // Optionally provide user feedback for failed save
+            }
+        })
+        .catch((error) => {
+            console.error('Error during auto-save:', error);
+            // Optionally provide user feedback for network errors
+        });
+    }
+}
+
+// Function to update status badge based on input value
+function updateScoreStatus(inputElement) {
+    const value = inputElement.value;
+    const row = inputElement.closest('tr');
+    const statusBadge = row.querySelector('.badge');
+
+    if (value !== '' && !isNaN(value)) {
+        // Check if the score is within the defined range
+        const minScore = parseFloat(inputElement.min);
+        const maxScore = parseFloat(inputElement.max);
+        const numericValue = parseFloat(value);
+
+        if (numericValue >= minScore && numericValue <= maxScore) {
+            statusBadge.textContent = 'Draft';
+            statusBadge.className = 'badge bg-warning';
+        } else {
+            // Handle out-of-range scores if necessary, or assume they are valid for now
+            // For now, let's treat them as draft if they are not empty
+            statusBadge.textContent = 'Draft';
+            statusBadge.className = 'badge bg-warning';
+        }
+    } else {
+        statusBadge.textContent = '-';
+        statusBadge.className = 'badge bg-secondary';
+    }
+}
+
+// Function to mark input as changed (could be used for styling or highlighting)
+function markAsChanged(inputElement) {
+    // For now, just log that it was changed
+    console.log('Input changed:', inputElement.name, 'value:', inputElement.value);
+    // You could add a class to the input or row here if needed
+}
+
+</script>
+
+<style>
+/* Dark theme overrides for scoring range box */
+[data-bs-theme="dark"] .scoring-range-box,
+body[data-theme="dark"] .scoring-range-box {
+    background-color: #2d3139 !important;
+    border: 1px solid #404651 !important;
+    color: #e1e5e9 !important;
+}
+
+[data-bs-theme="dark"] .scoring-range-box h6,
+body[data-theme="dark"] .scoring-range-box h6 {
+    color: #e1e5e9 !important;
+}
+
+[data-bs-theme="dark"] .scoring-range-box p,
+body[data-theme="dark"] .scoring-range-box p {
+    color: #8b949e !important;
+}
+
+/* Override Bootstrap's bg-light class in dark theme */
+[data-bs-theme="dark"] .bg-light,
+body[data-theme="dark"] .bg-light {
+    background-color: #2d3139 !important;
+    color: #e1e5e9 !important;
+}
+</style>
+{% endblock %}

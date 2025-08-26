@@ -1,0 +1,625 @@
+{% extends "base.html" %}
+
+{% block title %}Detailed Judge Scores{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4">
+    <!-- Header Section -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <h1 class="h2 mb-1 text-dark fw-light">
+                        <i data-feather="file-text" class="me-2 text-primary"></i>Detailed Judge Scores
+                    </h1>
+                    <p class="text-muted mb-0 small">View individual judge scores for each contestant and category</p>
+                </div>
+                {% if detailed_data %}
+                <div class="btn-group shadow-sm">
+                    <a href="{{ url_for('admin.export_detailed_scores_pdf', round_id=selected_round_id, division_id=selected_division_id, category_id=selected_category_id) }}"
+                       class="btn btn-light btn-sm border">
+                        <i data-feather="file-text" class="me-1" style="width: 16px; height: 16px;"></i>PDF
+                    </a>
+                    <a href="{{ url_for('admin.export_detailed_scores_csv', round_id=selected_round_id, division_id=selected_division_id, category_id=selected_category_id) }}"
+                       class="btn btn-light btn-sm border">
+                        <i data-feather="download" class="me-1" style="width: 16px; height: 16px;"></i>CSV
+                    </a>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Filters Section -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card border-0 shadow-sm">
+                <div class="card-body py-3">
+                    <form method="GET" class="row g-3 align-items-end">
+                        <div class="col-md-5">
+                            <label for="round_id" class="form-label text-muted small fw-medium">Round</label>
+                            <select class="form-select border-0 bg-light" id="round_id" name="round_id" onchange="this.form.submit()">
+                                <option value="">Select Round</option>
+                                {% for round in rounds %}
+                                <option value="{{ round.id }}" {% if selected_round_id == round.id %}selected{% endif %}>
+                                    Round {{ round.round_number }}: {{ round.name }}
+                                </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label for="division_id" class="form-label text-muted small fw-medium">Division</label>
+                            <select class="form-select border-0 bg-light" id="division_id" name="division_id" onchange="this.form.submit()">
+                                <option value="">All Divisions</option>
+                                {% for division in divisions %}
+                                <option value="{{ division.id }}" {% if selected_division_id == division.id %}selected{% endif %}>
+                                    {{ division.name }}
+                                </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label for="category_id" class="form-label text-muted small fw-medium">Category</label>
+                            <select class="form-select border-0 bg-light" id="category_id" name="category_id" onchange="this.form.submit()">
+                                <option value="">All Categories</option>
+                                {% for category in all_categories %}
+                                <option value="{{ category.id }}" {% if selected_category_id == category.id %}selected{% endif %}>
+                                    {{ category.name }}
+                                </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <button type="submit" class="btn btn-primary w-100 shadow-sm">
+                                <i data-feather="search" class="me-1" style="width: 16px; height: 16px;"></i>View
+                            </button>
+                        </div></div>
+                        <div class="col-md-2">
+                            <button type="submit" class="btn btn-primary w-100 shadow-sm">
+                                <i data-feather="search" class="me-1" style="width: 16px; height: 16px;"></i>View
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Detailed Scores Table -->
+    {% if detailed_data and judges and categories %}
+    <div class="row">
+        <div class="col-12">
+            <div class="detailed-scores-card">
+                <div class="detailed-scores-header">
+                    <h5 class="mb-0 fw-medium">
+                        Detailed Judge Scores
+                        {% if selected_round_id %}
+                        {% set selected_round = rounds|selectattr('id', 'equalto', selected_round_id)|first %}
+                        Category rankings for Round {{ selected_round.round_number }}: {{ selected_round.name }}
+                        {% endif %}
+                        {% if selected_division_id %}
+                        {% set selected_division = divisions|selectattr('id', 'equalto', selected_division_id)|first %}
+                        - {{ selected_division.name }} Division
+                        {% endif %}
+                    </h5>
+                    <small class="text-muted">{{ contestants|length }} contestants, {{ judges|length }} judges, {{ categories|length }} categories</small>
+                </div>
+                <div class="detailed-scores-body">
+                    <div class="table-responsive">
+                        <table class="detailed-scores-table">
+                            <thead>
+                                <tr>
+                                    <th rowspan="2" class="contestant-header">Contestant</th>
+                                    {% for category in categories %}
+                                    <th colspan="{{ judges|length }}" class="category-header">{{ category.name }}</th>
+                                    {% endfor %}
+                                    <th rowspan="2" class="average-header">Average</th>
+                                </tr>
+                                <tr>
+                                    {% for category in categories %}
+                                        {% for judge in judges %}
+                                        <th class="judge-header">{{ judge.username }}</th>
+                                        {% endfor %}
+                                    {% endfor %}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for contestant_id, contestant_data in detailed_data.items() %}
+                                <tr class="contestant-row">
+                                    <td class="contestant-cell">
+                                        <div class="contestant-info">
+                                            <div class="contestant-name">{{ contestant_data.contestant.name }}</div>
+                                            <div class="contestant-number">{{ contestant_data.contestant.division.name }} #{{ contestant_data.contestant.number }}</div>
+                                        </div>
+                                    </td>
+
+                                    {% set total_scores = [] %}
+                                    {% for category in categories %}
+                                        {% for judge in judges %}
+                                        <td class="score-cell">
+                                            {% set judge_score = contestant_data.categories[category.id].judges[judge.id].score %}
+                                            {% if judge_score %}
+                                            <span class="score-value">{{ "%.1f"|format(judge_score.raw_score) }}</span>
+                                            {% set _ = total_scores.append(judge_score.raw_score) %}
+                                            {% else %}
+                                            <span class="score-missing">-</span>
+                                            {% endif %}
+                                        </td>
+                                        {% endfor %}
+                                    {% endfor %}
+
+                                    <td class="average-cell">
+                                        {% if total_scores %}
+                                        <span class="average-value">{{ "%.1f"|format(total_scores|sum / total_scores|length) }}</span>
+                                        {% else %}
+                                        <span class="average-missing">-</span>
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Judge Summary -->
+    {% if judges %}
+    <div class="row mt-4">
+        <div class="col-12">
+            <div class="judge-summary-card">
+                <div class="judge-summary-header">
+                    <h5 class="mb-0 fw-medium">Judge Summary</h5>
+                    <small class="text-muted">Scoring completion status for each judge</small>
+                </div>
+                <div class="judge-summary-body">
+                    <div class="row">
+                        {% for judge in judges %}
+                        <div class="col-md-4 mb-3">
+                            <div class="judge-card">
+                                <div class="judge-name">{{ judge.username }}</div>
+                                {% set judge_total_scores = 0 %}
+                                {% set judge_possible_scores = contestants|length * categories|length %}
+                                {% for contestant_id, contestant_data in detailed_data.items() %}
+                                    {% for category in categories %}
+                                        {% if contestant_data.categories[category.id].judges[judge.id].score %}
+                                            {% set judge_total_scores = judge_total_scores + 1 %}
+                                        {% endif %}
+                                    {% endfor %}
+                                {% endfor %}
+                                <div class="judge-progress">
+                                    <div class="progress">
+                                        <div class="progress-bar" style="width: {{ (judge_total_scores / judge_possible_scores * 100) if judge_possible_scores > 0 else 0 }}%"></div>
+                                    </div>
+                                    <small class="text-muted">{{ judge_total_scores }}/{{ judge_possible_scores }} scores</small>
+                                </div>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    {% else %}
+    <!-- Empty State -->
+    <div class="row">
+        <div class="col-12">
+            <div class="empty-state">
+                <div class="empty-state-icon">
+                    <i data-feather="clipboard" style="width: 64px; height: 64px;"></i>
+                </div>
+                <h4 class="empty-state-title">
+                    {% if selected_round_id %}
+                    No detailed scores available
+                    {% else %}
+                    Select a round to view detailed scores
+                    {% endif %}
+                </h4>
+                <p class="empty-state-description">
+                    {% if selected_round_id %}
+                    Detailed scores will appear here once judges have submitted their scores for this round.
+                    {% else %}
+                    Choose a round from the filter above to display detailed judge scores.
+                    {% endif %}
+                </p>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+</div>
+
+<style>
+/* Dark Mode Base Styles */
+body {
+    background-color: #0a0f15 !important;
+    color: #e1e5e9 !important;
+}
+
+.h2, h1, h3, h4, h5, h6, .fw-light, .fw-medium {
+    color: #e1e5e9 !important;
+}
+
+.text-muted {
+    color: #8b949e !important;
+}
+
+.text-primary {
+    color: #4a9eff !important;
+}
+
+.form-label {
+    color: #8b949e !important;
+}
+
+.form-select, .form-control {
+    background-color: #1a1d21 !important;
+    border-color: #404651 !important;
+    color: #e1e5e9 !important;
+    border: 1px solid #404651 !important;
+}
+
+.form-select:focus, .form-control:focus {
+    background-color: #1a1d21 !important;
+    border-color: #4a9eff !important;
+    color: #e1e5e9 !important;
+    box-shadow: 0 0 0 0.2rem rgba(74, 158, 255, 0.25) !important;
+}
+
+.btn-primary {
+    background-color: #4a9eff !important;
+    border-color: #4a9eff !important;
+    color: white !important;
+}
+
+.btn-primary:hover {
+    background-color: #2d8aff !important;
+    border-color: #2d8aff !important;
+}
+
+.btn-light {
+    background-color: #1a1d21 !important;
+    border-color: #2d3139 !important;
+    color: #e1e5e9 !important;
+}
+
+.btn-light:hover {
+    background-color: #2d3139 !important;
+    border-color: #404651 !important;
+}
+
+.card {
+    background-color: #1a1d21 !important;
+    border-color: #2d3139 !important;
+    color: #e1e5e9 !important;
+}
+
+.bg-light {
+    background-color: #1a1d21 !important;
+}
+
+/* Detailed Scores Table Styles */
+.detailed-scores-card {
+    background: #1a1d21;
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.4);
+    border: 1px solid #2d3139;
+}
+
+.detailed-scores-header {
+    background: #2d3139;
+    padding: 24px;
+    border-bottom: 1px solid #404651;
+}
+
+.detailed-scores-body {
+    padding: 0;
+}
+
+.detailed-scores-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.85rem;
+    min-width: 800px;
+}
+
+.detailed-scores-table th {
+    background: #2d3139;
+    padding: 12px 8px;
+    text-align: center;
+    font-weight: 600;
+    color: #e1e5e9;
+    font-size: 0.8rem;
+    border: 1px solid #404651;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+}
+
+.contestant-header {
+    background: #4a9eff !important;
+    color: white !important;
+    text-align: left !important;
+    padding: 12px 16px !important;
+    min-width: 180px;
+    position: sticky !important;
+    left: 0;
+    z-index: 11 !important;
+}
+
+.category-header {
+    background: #3a7bd5 !important;
+    color: white !important;
+    border-bottom: 2px solid #2d8aff !important;
+}
+
+.judge-header {
+    background: #2d3139 !important;
+    writing-mode: vertical-rl;
+    text-orientation: mixed;
+    width: 50px;
+    min-width: 50px;
+    max-width: 50px;
+    font-size: 0.75rem;
+    padding: 8px 4px !important;
+}
+
+.average-header {
+    background: #4a9eff !important;
+    color: white !important;
+    min-width: 80px;
+    position: sticky !important;
+    right: 0;
+    z-index: 11 !important;
+}
+
+.detailed-scores-table td {
+    padding: 12px 8px;
+    border: 1px solid #2d3139;
+    vertical-align: middle;
+    text-align: center;
+    color: #e1e5e9;
+}
+
+.contestant-cell {
+    background: #1a1d21 !important;
+    text-align: left !important;
+    padding: 12px 16px !important;
+    position: sticky !important;
+    left: 0;
+    z-index: 9 !important;
+    border-right: 2px solid #4a9eff !important;
+}
+
+.contestant-info {
+    min-width: 150px;
+}
+
+.contestant-name {
+    font-weight: 600;
+    color: #e1e5e9;
+    font-size: 0.9rem;
+    margin-bottom: 2px;
+}
+
+.contestant-number {
+    font-size: 0.75rem;
+    color: #8b949e;
+    font-weight: 500;
+}
+
+.score-cell {
+    background: #1a1d21;
+    width: 50px;
+    min-width: 50px;
+    max-width: 50px;
+}
+
+.score-value {
+    font-weight: 600;
+    color: #4a9eff;
+    font-size: 0.85rem;
+}
+
+.score-missing {
+    color: #8b949e;
+    font-style: italic;
+}
+
+.average-cell {
+    background: #1a1d21 !important;
+    position: sticky !important;
+    right: 0;
+    z-index: 9 !important;
+    border-left: 2px solid #4a9eff !important;
+    min-width: 80px;
+}
+
+.average-value {
+    font-weight: 700;
+    color: #4a9eff;
+    font-size: 0.9rem;
+}
+
+.average-missing {
+    color: #8b949e;
+    font-style: italic;
+}
+
+.contestant-row:hover {
+    background: rgba(74, 158, 255, 0.05);
+}
+
+.contestant-row:hover .contestant-cell,
+.contestant-row:hover .average-cell {
+    background: rgba(74, 158, 255, 0.1) !important;
+}
+
+/* Judge Summary Styles */
+.judge-summary-card {
+    background: #1a1d21;
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.4);
+    border: 1px solid #2d3139;
+}
+
+.judge-summary-header {
+    background: #2d3139;
+    padding: 20px 24px;
+    border-bottom: 1px solid #404651;
+}
+
+.judge-summary-body {
+    padding: 24px;
+}
+
+.judge-card {
+    background: #2d3139;
+    border-radius: 12px;
+    padding: 16px;
+    border: 1px solid #404651;
+}
+
+.judge-name {
+    font-weight: 600;
+    color: #e1e5e9;
+    margin-bottom: 12px;
+}
+
+.judge-progress .progress {
+    height: 8px;
+    background: #404651;
+    border-radius: 4px;
+    overflow: hidden;
+    margin-bottom: 8px;
+}
+
+.judge-progress .progress-bar {
+    background: linear-gradient(90deg, #4a9eff, #2d8aff);
+    height: 100%;
+    transition: width 0.3s ease;
+}
+
+/* Empty State */
+.empty-state {
+    text-align: center;
+    padding: 80px 20px;
+    background: #1a1d21;
+    border-radius: 16px;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.4);
+    border: 1px solid #2d3139;
+}
+
+.empty-state-icon {
+    margin-bottom: 24px;
+    color: #8b949e;
+}
+
+.empty-state-title {
+    font-weight: 300;
+    color: #e1e5e9;
+    margin-bottom: 16px;
+}
+
+.empty-state-description {
+    color: #8b949e;
+    max-width: 400px;
+    margin: 0 auto;
+}
+
+/* Responsive Design */
+@media (max-width: 768px) {
+    .detailed-scores-table {
+        font-size: 0.75rem;
+    }
+
+    .judge-header {
+        font-size: 0.7rem;
+        width: 40px;
+        min-width: 40px;
+        max-width: 40px;
+    }
+
+    .score-cell {
+        width: 40px;
+        min-width: 40px;
+        max-width: 40px;
+    }
+
+    .contestant-cell {
+        min-width: 120px;
+    }
+
+    .contestant-info {
+        min-width: 100px;
+    }
+}
+
+/* Print Styles */
+@media print {
+    .detailed-scores-table {
+        font-size: 0.7rem;
+    }
+
+    .judge-header {
+        writing-mode: horizontal-tb;
+        text-orientation: unset;
+        width: auto;
+        min-width: 60px;
+    }
+}
+</style>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    // Auto-submit form when selections change
+    const selects = document.querySelectorAll('select[onchange="this.form.submit()"]');
+    selects.forEach(select => {
+        select.addEventListener('change', function() {
+            this.form.submit();
+        });
+    });
+
+    // Highlight columns on hover
+    const table = document.querySelector('.detailed-scores-table');
+    if (table) {
+        const cells = table.querySelectorAll('td, th');
+
+        cells.forEach(cell => {
+            cell.addEventListener('mouseenter', function() {
+                const cellIndex = Array.from(this.parentNode.children).indexOf(this);
+                const rows = table.querySelectorAll('tr');
+
+                rows.forEach(row => {
+                    const targetCell = row.children[cellIndex];
+                    if (targetCell) {
+                        targetCell.classList.add('hover-highlight');
+                    }
+                });
+            });
+
+            cell.addEventListener('mouseleave', function() {
+                const highlightedCells = table.querySelectorAll('.hover-highlight');
+                highlightedCells.forEach(cell => {
+                    cell.classList.remove('hover-highlight');
+                });
+            });
+        });
+    }
+});
+</script>
+
+<style>
+.hover-highlight {
+    background-color: rgba(74, 158, 255, 0.15) !important;
+}
+</style>
+{% endblock %}
